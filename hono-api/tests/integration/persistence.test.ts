@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, randomInt } from 'node:crypto'
 import process from 'node:process'
 import { PrismaClient } from '../../.wrangler/prisma-node/client.ts'
 import { PrismaPg } from '@prisma/adapter-pg'
@@ -24,12 +24,9 @@ test('real PostgreSQL: atomic stock, concurrent purchases/cancellations, ownersh
   const otherOrders = orderRepository(db2)
   const favorites = favoriteRepository(db)
   const prefix = randomUUID()
-  const owner = await db.user.create({
-    data: { email: `${prefix}-owner@example.com`, pass: 'unused' },
-  })
-  const buyer = await db.user.create({
-    data: { email: `${prefix}-buyer@example.com`, pass: 'unused' },
-  })
+  // Identity belongs to auth-service; business rows store only the external ID.
+  const owner = { id: randomInt(1_000_000_000, 2_000_000_000) }
+  const buyer = { id: owner.id + 1 }
   const users = [owner.id, buyer.id]
   const conflict = (error: unknown) =>
     error instanceof Error && 'code' in error && error.code === 'CONFLICT'
@@ -199,7 +196,6 @@ test('real PostgreSQL: atomic stock, concurrent purchases/cancellations, ownersh
     await db.favorite.deleteMany({ where: { userId: { in: users } } })
     await db.order.deleteMany({ where: { userId: { in: users } } })
     await db.product.deleteMany({ where: { ownerId: { in: users } } })
-    await db.user.deleteMany({ where: { id: { in: users } } })
     await Promise.all([db.$disconnect(), db2.$disconnect()])
   }
 })

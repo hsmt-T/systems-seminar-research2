@@ -1,0 +1,52 @@
+name: auth-service
+
+services:
+  auth-service:
+    build: .
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://auth:auth@postgres:5432/auth-db
+      JWT_SECRET: ${JWT_SECRET:-}
+      PORT: 3001
+    ports:
+      - '127.0.0.1:3001:3001'
+    networks:
+      - default
+      - auth
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health/db').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: auth
+      POSTGRES_PASSWORD: auth
+      POSTGRES_DB: auth-db
+    ports:
+      - '127.0.0.1:5435:5432'
+    volumes:
+      - auth_postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U auth -d auth-db']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  auth_postgres_data:
+
+networks:
+  auth:
+    name: auth-service-network

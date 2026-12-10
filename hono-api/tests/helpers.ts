@@ -1,22 +1,11 @@
+import { fixture as authFixture } from '../../auth-service/tests/helpers.ts'
+import { authService } from '../src/infrastructure/clients/auth-service.ts'
 import { createApp } from '../src/presentation/app.ts'
-import { DomainError } from '../src/domain/errors.ts'
-import type { User, UserRepository } from '../src/domain/user.ts'
 import type { Dependencies } from '../src/presentation/dependencies.ts'
 
 export function fixture(overrides: Partial<Dependencies> = {}) {
-  const records: User[] = []
-  const users: UserRepository = {
-    findById: async (id) => records.find((user) => user.id === id) ?? null,
-    findByEmail: async (email) =>
-      records.find((user) => user.email === email) ?? null,
-    async create(input) {
-      if (records.some((user) => user.email === input.email))
-        throw new DomainError('CONFLICT', 'Email is already registered')
-      const user = { id: records.length + 1, ...input, createdAt: new Date() }
-      records.push(user)
-      return user
-    },
-  }
+  const auth = authFixture()
+  const records = auth.records
   const dependencies: Dependencies = {
     products: {
       list: async () => [],
@@ -49,22 +38,9 @@ export function fixture(overrides: Partial<Dependencies> = {}) {
       add: async () => {},
       remove: async () => {},
     },
-    users,
-    tokens: {
-      issue: async (id) => ({
-        accessToken: `test-token:${id}`,
-        expiresIn: 3600,
-      }),
-      verify: async (token) => {
-        if (!/^test-token:[1-9]\d*$/.test(token))
-          throw new DomainError('UNAUTHENTICATED', 'Invalid or expired token')
-        return Number(token.split(':')[1])
-      },
-    },
-    passwords: {
-      hash: async (value) => `hash:${value}`,
-      verify: async (value, hash) => hash === `hash:${value}`,
-    },
+    auth: authService('http://auth.test', (input, init) =>
+      auth.app.request(new Request(input, init)),
+    ),
     checkDatabase: async () => {},
     ...overrides,
   }

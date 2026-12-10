@@ -15,7 +15,7 @@ API の仕様を変更する際は、この定義も更新してください。
 
 - domain: エンティティ、リポジトリのインターフェース、業務エラー。Hono/Prismaに依存しない。
 - application: ユースケースと外部サービスのポート。domainだけに依存する。
-- infrastructure: Prismaリポジトリと暗号処理。内側のインターフェースを実装する。
+- infrastructure: Prismaリポジトリと認証サービスのRESTクライアント。内側のインターフェースを実装する。
 - presentation: Honoルート、入力検証、HTTPへの変換。
 - src/index.ts: 各層を接続する構成ルート。Prismaはリクエストごとに作成・切断する。
 - 内側からHono/Prismaを参照しない。ルートからPrismaを直接操作しない。
@@ -44,7 +44,7 @@ curl -i http://localhost:8787/auth/register -H 'Content-Type: application/json' 
 node scripts/check-api.mjs tests/integration/register.jsonl
 ```
 
-Hono CLIのworkerdランタイムで検証し、毎回異なるテストアカウントを作成する。
+認証サービスを起動したうえでHono CLIのworkerdランタイムで検証し、毎回異なるテストアカウントを作成する。
 
 ## POST /auth/login
 
@@ -54,15 +54,9 @@ Hono CLIのworkerdランタイムで検証し、毎回異なるテストアカ�
 JWTはHS256、issuer `hono-ec-api`、audience `ec-client`、有効期間1時間。
 `Authorization: Bearer <accessToken>` を認証が必要なAPIに付ける。
 
-起動前に32文字以上のランダムな `JWT_SECRET` を設定する。
-Dockerでは `.dev.vars.docker`、ホストでは `.dev.vars` に次の出力を追記する。
-既存のキーは上書きせず、既存の値を漏えいしないよう扱う。
+認証は独立した `auth-service` が担当する。32文字以上の `JWT_SECRET` を認証サービス側に設定し、既存環境から移す場合は同じ値を維持する。Docker・ホストともに `auth-service/.env` に設定する。`hono-api` には秘密鍵ではなく `AUTH_SERVICE_URL` を設定する。詳細は [認証サービスのREADME](../../auth-service/README.md) を参照。
 
-```sh
-node -e 'console.log("JWT_SECRET=" + require("node:crypto").randomBytes(32).toString("hex"))'
-# 本番Workersのシークレット登録
-pnpm exec wrangler secret put JWT_SECRET
-```
+認証サービスへの接続失敗・タイムアウトは503となり、認証が必要な操作を実行しない。商品・注文・お気に入りの所有者チェックは引き続き業務APIのリポジトリで行う。
 
 平文の既存 `User.pass` はログインに利用できない。パスワードを再登録する運用が必要。
 
@@ -138,7 +132,9 @@ PUTは旧数量を返却した後に新数量を確保し、その時点の価�
 CIでも専用のPostgreSQLサービスを起動して両方を実行する。
 
 専用DB `ec_api_test` を用意し、環境変数 `DATABASE_URL` と `.dev.vars` の接続先を
-そのDBに設定する。`.dev.vars` には32文字以上のランダムな `JWT_SECRET` も設定する。
+そのDBに設定する。`.dev.vars` には一時起動する認証サービス用の32文字以上のランダムな `JWT_SECRET` も設定する。
+先に `pnpm --dir ../auth-service install --frozen-lockfile` を実行しておく。
+別の認証用DB `auth_api_test` を用意し、`AUTH_DATABASE_URL` に設定する。
 次のコマンドはマイグレーションを適用し、専用DB以外を拒否するテストを実行する。
 開発DBや本番DBの接続情報を指定しないこと。
 

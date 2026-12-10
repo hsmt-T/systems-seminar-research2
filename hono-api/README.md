@@ -1,6 +1,8 @@
 # Hono API
 
 Cloudflare Workers向けのHono APIです。Prisma ORM 7でDockerのPostgreSQLに接続します。
+認証は独立した [auth-service](../auth-service/README.md) をREST経由で利用します。
+商品・注文の所有者チェックは業務API側で行います。
 以下のコマンドは、リポジトリ直下から `cd hono-api` した後に実行してください。
 
 ## Dockerで起動・接続確認
@@ -11,9 +13,11 @@ Docker Engine / Docker DesktopとDocker Composeが必要です。
 
 ```sh
 printf '%s\n' 'DATABASE_URL="postgresql://user:hono@postgres:5432/hono-db"' > .dev.vars.docker
+# JWT_SECRET は auth-service/.env に設定
 ```
 
 ```sh
+# 先に ../auth-service で .env の設定と docker compose up --build -d を実行
 # 初回起動・依存関係やスキーマ変更後の再ビルド
 docker compose up --build -d
 
@@ -53,7 +57,10 @@ docker compose start
 docker compose down
 ```
 
-APIは http://localhost:8787 で公開します。`src` の変更はWranglerが検知します。
+APIは http://localhost:8787 、認証サービスは http://localhost:3001 で公開します。
+Docker用の `wrangler.docker.jsonc` は認証先を `http://auth-service:3001` に設定します。
+`.dev.vars.docker` に `AUTH_SERVICE_URL` を記載する場合も、このDocker内のURLを使ってください。
+認証サービスは独立したComposeで動き、`auth-service/.env` の `JWT_SECRET` と専用DBを使用します。`src` の変更はWranglerが検知します。
 DockerはNode.js 24とpnpm 10.24.0を使用します。API自体はWorkersのランタイムで動作します。
 
 ## PostgreSQLを直接確認
@@ -67,9 +74,9 @@ psql内で実行するコマンドです。終了は `\q` です。
 
 ```sql
 \dt
-\d "User"
+\d "Product"
 SELECT 1;
-SELECT id, email, name, "createdAt" FROM "User" LIMIT 10;
+SELECT id, "ownerId", name FROM "Product" LIMIT 10;
 \q
 ```
 
@@ -87,7 +94,9 @@ Prisma CLIにはComposeの `environment.DATABASE_URL` を渡します。
 ## Prismaの操作
 
 スキーマは `prisma/schema.prisma`、マイグレーションは `prisma/migrations` です。
-`User`・`Product`・`Order`・`OrderItem`・`Favorite` モデルを定義しています。
+`Product`・`Order`・`OrderItem`・`Favorite` モデルを定義しています。
+`User` は認証サービスの専用DBにあり、業務DBには本人のIDだけを保存します。
+既存DBへの初回適用では旧 `User` テーブルを削除するため、先に [既存ユーザーの移行](../auth-service/README.md#既存ユーザーの移行) を実施してください。
 商品・在庫・注文・お気に入りの仕様は [docs/API.md](docs/API.md) を参照してください。
 生成クライアント `generated/prisma` はGit管理対象外です。
 
@@ -118,9 +127,11 @@ Wranglerは `.dev.vars`、現在の `prisma.config.ts` は `.env` を読み込�
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm --dir ../auth-service install --frozen-lockfile
 printf '%s\n' 'DATABASE_URL="postgresql://user:hono@localhost:5433/hono-db"' > .dev.vars
 cp .dev.vars .env
 
+# 別ターミナルで auth-service の .env を設定し、pnpm --dir ../auth-service dev を実行
 # DBだけDockerで起動
 docker compose up -d postgres
 
@@ -224,3 +235,13 @@ Swagger UI は CDN から JavaScript・CSS を読み込みます。
 
 エンドポイント、入力・出力、オニオンアーキテクチャの構成は [docs/API.md](docs/API.md) を参照してください。
 `pnpm test` でAPIとユースケースのテストを実行します。
+
+## 認証サービスへの移行
+
+`hono-api` の実行環境では `JWT_SECRET` を使用しなくなりました。秘密鍵は認証サービスに移し、既存のJWTを維持する場合は値を変えずに設定します。ホスト開発では `wrangler.jsonc` の `AUTH_SERVICE_URL` の既定値が `http://127.0.0.1:3001` です。本番Workersには到達可能な認証サービスのHTTPS URLを設定してください。
+
+`/auth/register`、`/auth/login`、`/auth/me` の公開形式は維持します。認証サービスの停止・通信失敗時は、認証が必要な操作を503で拒否します。認証と業務のDBは別です。認証DBの起動は `auth-service/compose.yaml` が担当します。
+
+`pnpm test` の前に `pnpm --dir ../auth-service install --frozen-lockfile` も実行してください。`pnpm test:integration` はテスト用 `JWT_SECRET` を `.dev.vars` から読み、認証サービスを一時起動します。この値はテスト用サーバーに渡すためのもので、Workersの認証処理には使用しません。
+
+統合テストには `DATABASE_URL`（専用 `ec_api_test`）に加え、`AUTH_DATABASE_URL`（別の専用 `auth_api_test`）を設定してください。認証DBの初期化と認証サービスの起動・停止はテストスクリプトが行います。

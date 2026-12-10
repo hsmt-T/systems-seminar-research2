@@ -33,12 +33,26 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      auth-postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: auth
+          POSTGRES_PASSWORD: auth
+          POSTGRES_DB: auth_api_test
+        ports:
+          - 5436:5432
+        options: >-
+          --health-cmd "pg_isready -U auth -d auth_api_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: hono-api
     env:
       WRANGLER_SEND_METRICS: "false"
       DATABASE_URL: postgresql://user:hono@localhost:5432/ec_api_test
+      AUTH_DATABASE_URL: postgresql://auth:auth@localhost:5436/auth_api_test
 
     steps:
       - name: Checkout repository
@@ -61,6 +75,17 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Install auth service dependencies
+        run: pnpm --dir ../auth-service install --frozen-lockfile
+
+      - name: Check API gateway
+        run: |
+          pnpm --dir ../api-gateway install --frozen-lockfile
+          pnpm --dir ../api-gateway test
+
+      - name: Check auth service
+        run: pnpm --dir ../auth-service check
 
       - name: Run lint, format, and type checks
         run: pnpm check

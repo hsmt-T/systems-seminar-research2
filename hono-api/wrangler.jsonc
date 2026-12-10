@@ -4,7 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-12",
   "compatibility_flags": ["nodejs_compat"],
-  "secrets": { "required": ["DATABASE_URL", "JWT_SECRET"] },
+  "secrets": { "required": ["DATABASE_URL"] },
+  "vars": { "AUTH_SERVICE_URL": "http://127.0.0.1:3001" },
   // "vars": {
   //   "MY_VAR": "my-variable"
   // },

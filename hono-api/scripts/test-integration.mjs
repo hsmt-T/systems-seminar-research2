@@ -1,11 +1,20 @@
 import { readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { setTimeout } from 'node:timers/promises'
 import process from 'node:process'
 import { URL } from 'node:url'
 import { parse } from 'dotenv'
 
 const connection = process.env.DATABASE_URL ?? ''
 const settings = parse(readFileSync('.dev.vars', 'utf8'))
+const authConnection = process.env.AUTH_DATABASE_URL ?? ''
+if (
+  new URL(authConnection).pathname !== '/auth_api_test' ||
+  authConnection === connection
+)
+  throw new Error(
+    'Set AUTH_DATABASE_URL to the separate auth_api_test database',
+  )
 // Guard before migration, not just before test data is written.
 if (
   new URL(connection).pathname !== '/ec_api_test' ||
@@ -17,17 +26,74 @@ if (
 if (!settings.JWT_SECRET || settings.JWT_SECRET.length < 32)
   throw new Error('Set a random test JWT_SECRET of at least 32 characters')
 
+const authInit = spawnSync(
+  process.execPath,
+  ['../auth-service/scripts/init-db.ts'],
+  {
+    stdio: 'inherit',
+    env: { ...process.env, DATABASE_URL: authConnection },
+  },
+)
+if (authInit.error) throw authInit.error
+if (authInit.status !== 0) process.exit(authInit.status ?? 1)
+
 const commands = [
   ['pnpm', ['db:generate']],
   ['pnpm', ['db:deploy']],
   ['pnpm', ['test:db']],
-  ...['register', 'login', 'me', 'commerce'].map((name) => [
-    'node',
-    ['scripts/check-api.mjs', `tests/integration/${name}.jsonl`],
-  ]),
+  [
+    process.execPath,
+    ['--test', '../auth-service/tests/integration/import.test.ts'],
+  ],
 ]
 for (const [command, args] of commands) {
   const result = spawnSync(command, args, { stdio: 'inherit' })
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
+}
+
+// The auth service owns authentication; Workers integration tests call it over REST.
+const authUrl = new URL(settings.AUTH_SERVICE_URL ?? 'http://127.0.0.1:3001')
+if (authUrl.hostname !== '127.0.0.1' || authUrl.protocol !== 'http:')
+  throw new Error('Integration tests require a local AUTH_SERVICE_URL')
+const auth = spawn(process.execPath, ['../auth-service/src/index.ts'], {
+  env: {
+    ...process.env,
+    DATABASE_URL: authConnection,
+    JWT_SECRET: settings.JWT_SECRET,
+    PORT: authUrl.port || '80',
+  },
+  stdio: 'inherit',
+})
+try {
+  let ready = false
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (auth.exitCode !== null)
+      throw new Error('Auth service exited before readiness')
+    try {
+      const response = await globalThis.fetch(new URL('/health/db', authUrl), {
+        signal: globalThis.AbortSignal.timeout(1000),
+      })
+      if (response.ok) {
+        ready = true
+        break
+      }
+    } catch {
+      /* Wait for the local server to listen. */
+    }
+    await setTimeout(100)
+  }
+  if (!ready) throw new Error('Auth service failed its readiness check')
+  for (const name of ['register', 'login', 'me', 'commerce']) {
+    const result = spawnSync(
+      process.execPath,
+      ['scripts/check-api.mjs', `tests/integration/${name}.jsonl`],
+      { stdio: 'inherit' },
+    )
+    if (result.error) throw result.error
+    if (result.status !== 0)
+      throw new Error(`Integration check failed: ${name}`)
+  }
+} finally {
+  auth.kill('SIGTERM')
 }
