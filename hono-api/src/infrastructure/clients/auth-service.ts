@@ -31,9 +31,13 @@ export function authService(
         headers,
         body: input.method === 'GET' ? undefined : await input.arrayBuffer(),
         signal: AbortSignal.timeout(5000),
-        redirect: 'error',
+        redirect: 'manual',
       })
-      if (response.status >= 500) throw new Error('Auth service unavailable')
+      if (
+        (response.status >= 300 && response.status < 400) ||
+        response.status >= 500
+      )
+        throw new Error('Auth service unavailable')
       return new Response(await response.arrayBuffer(), {
         status: response.status,
         headers: {

@@ -25,8 +25,34 @@ test('auth transport forwards only credentials and JSON to the configured origin
   assert.equal(received.headers.get('Authorization'), 'Bearer test')
   assert.equal(received.headers.get('X-User-Id'), null)
   assert.equal(received.headers.get('Cookie'), null)
-  assert.equal(received.redirect, 'error')
+  assert.equal(received.redirect, 'manual')
   assert.equal((await received.json()).email, 'a@example.com')
+})
+
+test('auth redirects are rejected for public auth routes and protected operations', async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    let calls = 0
+    const { app } = fixture({
+      auth: authService('http://auth.test', async (_input, init) => {
+        calls++
+        assert.equal(init?.redirect, 'manual')
+        return new Response(null, {
+          status,
+          headers: { Location: 'https://unexpected.test' },
+        })
+      }),
+    })
+    assert.equal((await app.request('/auth/login', json({}))).status, 503)
+    assert.equal(
+      (
+        await app.request('/orders', {
+          headers: { Authorization: 'Bearer token' },
+        })
+      ).status,
+      503,
+    )
+    assert.equal(calls, 2)
+  }
 })
 
 test('auth outage returns 503 and never executes protected mutations', async () => {
