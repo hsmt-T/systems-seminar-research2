@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, json } from './helpers.ts'
-import { passwordHasher } from '../src/infrastructure/security/password-hasher.ts'
 
 test('register normalizes email and never exposes the password hash', async () => {
   const { app, records } = fixture()
@@ -41,16 +40,6 @@ test('rejects invalid JSON, email, short passwords and non-object bodies', async
   assert.equal(
     (await app.request('/auth/register', { ...json({}), body: '{' })).status,
     400,
-  )
-})
-test('passwords use random salts and timing-safe verification; plaintext hashes are rejected', async () => {
-  const hash = await passwordHasher.hash('a-long-password')
-  assert.notEqual(hash, await passwordHasher.hash('a-long-password'))
-  assert.equal(await passwordHasher.verify('a-long-password', hash), true)
-  assert.equal(await passwordHasher.verify('incorrect-password', hash), false)
-  assert.equal(
-    await passwordHasher.verify('a-long-password', 'a-long-password'),
-    false,
   )
 })
 test('health endpoints retain their responses', async () => {

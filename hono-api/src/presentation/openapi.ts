@@ -41,6 +41,7 @@ const errorDescriptions: Record<number, string> = {
   409: 'メール・SKU 重複、在庫不足、取消済み注文の変更、在庫更新の競合',
   413: 'リクエスト本文が 16 KiB を超過',
   500: '内部エラー',
+  503: '認証サービスへの接続失敗・タイムアウト・不正な応答',
 }
 const errors = (...statuses: number[]) =>
   Object.fromEntries(
@@ -226,7 +227,7 @@ const commercePaths = {
             'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },
           },
         },
-        ...errors(400, 413, 500),
+        ...errors(400, 413, 500, 503),
         401: jsonResponse('メールまたはパスワードが不正', ref('Error')),
       },
     },
@@ -241,7 +242,7 @@ const commercePaths = {
           '本人のユーザー情報',
           envelope('user', ref('PublicUser')),
         ),
-        ...errors(401, 500),
+        ...errors(401, 500, 503),
       },
     },
   },
@@ -264,7 +265,7 @@ const commercePaths = {
       description: 'ログインユーザーが作成者になります。',
       responses: {
         201: jsonResponse('作成した商品', envelope('product', ref('Product'))),
-        ...errors(400, 401, 409, 413, 500),
+        ...errors(400, 401, 409, 413, 500, 503),
       },
     },
   },
@@ -285,7 +286,7 @@ const commercePaths = {
       requestBody: body('ProductPatch'),
       responses: {
         200: jsonResponse('更新した商品', envelope('product', ref('Product'))),
-        ...errors(400, 401, 404, 409, 413, 500),
+        ...errors(400, 401, 404, 409, 413, 500, 503),
       },
     },
     delete: {
@@ -296,7 +297,7 @@ const commercePaths = {
         '削除後は公開一覧・詳細・お気に入りから非表示。新規注文不可。',
       responses: {
         204: { description: '削除しました（本文なし）' },
-        ...errors(400, 401, 404, 500),
+        ...errors(400, 401, 404, 500, 503),
       },
     },
   },
@@ -309,7 +310,7 @@ const commercePaths = {
       description: '取消済みを含み、注文 ID 降順。',
       responses: {
         200: jsonResponse('注文一覧', envelope('orders', array('Order'))),
-        ...errors(400, 401, 500),
+        ...errors(400, 401, 500, 503),
       },
     },
     post: {
@@ -321,7 +322,7 @@ const commercePaths = {
         '注文作成と在庫減算を同時実行。合計の上限は 2,147,483,647 円。',
       responses: {
         201: jsonResponse('作成した注文', envelope('order', ref('Order'))),
-        ...errors(400, 401, 404, 409, 413, 500),
+        ...errors(400, 401, 404, 409, 413, 500, 503),
       },
     },
   },
@@ -333,7 +334,7 @@ const commercePaths = {
       security: bearer,
       responses: {
         200: jsonResponse('注文詳細', envelope('order', ref('Order'))),
-        ...errors(400, 401, 404, 500),
+        ...errors(400, 401, 404, 500, 503),
       },
     },
     put: {
@@ -345,7 +346,7 @@ const commercePaths = {
         '旧数量を返却してから新数量を確保し、現在の価格で再計算。取消済みは409。失敗時は旧注文と在庫を維持します。',
       responses: {
         200: jsonResponse('変更した注文', envelope('order', ref('Order'))),
-        ...errors(400, 401, 404, 409, 413, 500),
+        ...errors(400, 401, 404, 409, 413, 500, 503),
       },
     },
     delete: {
@@ -356,7 +357,7 @@ const commercePaths = {
         '注文履歴は保持。在庫は一度だけ返却し、再実行も204。削除済み商品を含む注文も取消可能。',
       responses: {
         204: { description: '取消しました（本文なし）' },
-        ...errors(400, 401, 404, 409, 500),
+        ...errors(400, 401, 404, 409, 500, 503),
       },
     },
   },
@@ -372,7 +373,7 @@ const commercePaths = {
           'お気に入りの商品',
           envelope('products', array('Product')),
         ),
-        ...errors(400, 401, 500),
+        ...errors(400, 401, 500, 503),
       },
     },
   },
@@ -385,7 +386,7 @@ const commercePaths = {
       description: '同じ商品を再登録しても重複しません。',
       responses: {
         204: { description: '登録しました（本文なし）' },
-        ...errors(400, 401, 404, 500),
+        ...errors(400, 401, 404, 500, 503),
       },
     },
     delete: {
@@ -395,7 +396,7 @@ const commercePaths = {
       description: '未登録でも204。',
       responses: {
         204: { description: '解除しました（本文なし）' },
-        ...errors(400, 401, 500),
+        ...errors(400, 401, 500, 503),
       },
     },
   },
@@ -509,6 +510,7 @@ export const openApiDocument = {
           },
         },
         responses: {
+          ...errors(503),
           201: {
             description: 'ユーザーを登録しました',
             content: {

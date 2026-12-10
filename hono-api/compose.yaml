@@ -3,6 +3,9 @@ services:
     container_name: hono-api
     build: .
     init: true
+    networks:
+      - default
+      - auth
     depends_on:
       postgres:
         condition: service_healthy
@@ -12,7 +15,7 @@ services:
       - '127.0.0.1:8787:8787'
     volumes:
       - ./src:/app/src:ro
-      - ./wrangler.jsonc:/app/wrangler.jsonc:ro
+      - ./wrangler.docker.jsonc:/app/wrangler.jsonc:ro
       - ./.dev.vars.docker:/app/.dev.vars:ro
       - ./prisma:/app/prisma
       - ./prisma.config.ts:/app/prisma.config.ts:ro
@@ -34,3 +37,8 @@ services:
       retries: 5
 volumes:
   postgres_data:
+
+networks:
+  auth:
+    name: auth-service-network
+    external: true
