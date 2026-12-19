@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { generateKeyPairSync } from 'node:crypto'
 import { fixture, json } from './helpers.ts'
 import { tokenService } from '../src/infrastructure/security/token-service.ts'
 import { sign } from 'hono/jwt'
@@ -31,22 +32,32 @@ test('login issues a bearer token and omits password data', async () => {
   }
 })
 test('JWT validates signature, expiry, algorithm and required claims', async () => {
-  const secret = 'test-only-secret-with-at-least-32-characters'
-  const tokens = tokenService(secret)
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  })
+  const tokens = tokenService(privateKey, publicKey)
   const issued = await tokens.issue(42)
   assert.equal(await tokens.verify(issued.accessToken), 42)
   await assert.rejects(tokens.verify(issued.accessToken + 'bad'))
-  await assert.rejects(
-    tokenService('a-different-secret-with-at-least-32-characters').verify(
-      issued.accessToken,
-    ),
-  )
-  for (const claims of [
-    { sub: '42' },
-    { sub: '42', exp: 1, iat: 0, iss: 'hono-ec-api', aud: 'ec-client' },
-    { sub: '42', exp: 9999999999, iat: 1, iss: 'wrong', aud: 'ec-client' },
-  ]) {
-    await assert.rejects(tokens.verify(await sign(claims, secret, 'HS256')))
+  const iat = Math.floor(Date.now() / 1000)
+  const valid = {
+    sub: '42',
+    iat,
+    exp: iat + 60,
+    iss: 'hono-ec-api',
+    aud: 'ec-api',
   }
-  await assert.rejects(tokenService('short').issue(1))
+  for (const claims of [
+    { ...valid, exp: undefined },
+    { ...valid, iat: 0, exp: 1 },
+    { ...valid, iss: 'wrong' },
+    { ...valid, aud: 'wrong' },
+  ]) {
+    await assert.rejects(tokens.verify(await sign(claims, privateKey, 'RS256')))
+  }
+  await assert.rejects(
+    tokens.verify(await sign(valid, 'old-test-secret-only', 'HS256')),
+  )
 })

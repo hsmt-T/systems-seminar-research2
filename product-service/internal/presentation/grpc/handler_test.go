@@ -2,12 +2,15 @@ package grpc_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	pb "github.com/hsmt-T/systems-seminar-research2/product-service/gen/product/v1"
 	"github.com/hsmt-T/systems-seminar-research2/product-service/internal/domain"
 	presentation "github.com/hsmt-T/systems-seminar-research2/product-service/internal/presentation/grpc"
@@ -15,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
@@ -31,8 +35,12 @@ func (r productRepository) List(context.Context, domain.Page) ([]domain.Product,
 	return r.products, r.listErr
 }
 
-func (r productRepository) Create(context.Context, int64, domain.ProductInput) (domain.Product, error) {
-	return r.product, r.listErr
+func (r productRepository) Create(_ context.Context, ownerID int64, input domain.ProductInput) (domain.Product, error) {
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	return domain.NewProduct(r.product.ID(), ownerID, input.SKU, input.Name,
+		input.Price, input.Stock, r.product.CreatedAt(), r.product.UpdatedAt()), nil
 }
 
 func (r productRepository) Update(context.Context, int64, domain.ProductPatch) (domain.Product, error) {
@@ -64,10 +72,10 @@ func (r productRepository) FindByID(_ context.Context, id int64) (domain.Product
 	}
 }
 
-func newProductClient(t *testing.T, repository productRepository) pb.ProductServiceClient {
+func newProductClient(t *testing.T, repository productRepository, options ...grpc.ServerOption) pb.ProductServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
-	server := grpc.NewServer()
+	server := grpc.NewServer(options...)
 	pb.RegisterProductServiceServer(server, presentation.NewProductHandler(
 		usecase.NewFindByID(repository),
 		usecase.NewFindAll(repository),
@@ -187,16 +195,46 @@ func TestListProductsOverGRPC(t *testing.T) {
 	}
 }
 
+func signedProductContext(t *testing.T, ctx context.Context, key *rsa.PrivateKey, claims jwt.RegisteredClaims) context.Context {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+}
+
+func productSigningKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func productClaims() jwt.RegisteredClaims {
+	return jwt.RegisteredClaims{
+		Subject:   "7",
+		Audience:  jwt.ClaimStrings{"ec-api"},
+		Issuer:    "hono-ec-api",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+	}
+}
+
 func TestMutationsOverGRPC(t *testing.T) {
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	product := domain.NewProduct(1, 7, "SKU", "商品", 0, 0, created, created)
+	key := productSigningKey(t)
+	authentication := grpc.UnaryInterceptor(presentation.AuthenticateCreateProduct(&key.PublicKey))
 	zero := int64(0)
 	want := &pb.Product{Id: 1, OwnerId: 7, Sku: "SKU", Name: "商品",
 		CreatedAt: timestamppb.New(created), UpdatedAt: timestamppb.New(created)}
-	client := newProductClient(t, productRepository{product: product})
+	client := newProductClient(t, productRepository{product: product}, authentication)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	createdRes, err := client.CreateProduct(ctx, &pb.CreateProductReq{OwnerId: 7, Sku: "SKU", Name: "商品", Price: &zero, Stock: &zero})
+	ctx = signedProductContext(t, ctx, key, productClaims())
+	createdRes, err := client.CreateProduct(ctx, &pb.CreateProductReq{Sku: "SKU", Name: "商品", Price: &zero, Stock: &zero})
 	if err != nil || !proto.Equal(createdRes.GetProduct(), want) {
 		t.Fatalf("create: %v, %v", createdRes, err)
 	}
@@ -220,8 +258,8 @@ func TestMutationsOverGRPC(t *testing.T) {
 		{"deadline", fmt.Errorf("write: %w", context.DeadlineExceeded), codes.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := newProductClient(t, productRepository{listErr: tc.err})
-			_, createErr := client.CreateProduct(ctx, &pb.CreateProductReq{OwnerId: 7, Sku: "SKU", Name: "商品", Price: &zero, Stock: &zero})
+			client := newProductClient(t, productRepository{listErr: tc.err}, authentication)
+			_, createErr := client.CreateProduct(ctx, &pb.CreateProductReq{Sku: "SKU", Name: "商品", Price: &zero, Stock: &zero})
 			_, updateErr := client.UpdateProduct(ctx, &pb.UpdateProductReq{Id: 1, Stock: &zero})
 			_, deleteErr := client.DeleteProduct(ctx, &pb.DeleteProductReq{Id: 1})
 			for _, err := range []error{createErr, updateErr, deleteErr} {
@@ -237,21 +275,55 @@ func TestMutationsOverGRPC(t *testing.T) {
 }
 
 func TestInvalidRequestsOverGRPC(t *testing.T) {
-	client := newProductClient(t, productRepository{})
+	key := productSigningKey(t)
+	client := newProductClient(t, productRepository{}, grpc.UnaryInterceptor(presentation.AuthenticateCreateProduct(&key.PublicKey)))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	zero, negative, largeOffset := int64(0), int64(-1), int64(1000001)
-	_, missingPrice := client.CreateProduct(ctx, &pb.CreateProductReq{OwnerId: 7, Sku: "SKU", Name: "商品", Stock: &zero})
-	_, missingStock := client.CreateProduct(ctx, &pb.CreateProductReq{OwnerId: 7, Sku: "SKU", Name: "商品", Price: &zero})
-	_, missingOwner := client.CreateProduct(ctx, &pb.CreateProductReq{Sku: "SKU", Name: "商品", Price: &zero, Stock: &zero})
+	authenticated := signedProductContext(t, ctx, key, productClaims())
+	_, missingPrice := client.CreateProduct(authenticated, &pb.CreateProductReq{Sku: "SKU", Name: "商品", Stock: &zero})
+	_, missingStock := client.CreateProduct(authenticated, &pb.CreateProductReq{Sku: "SKU", Name: "商品", Price: &zero})
 	_, emptyPatch := client.UpdateProduct(ctx, &pb.UpdateProductReq{Id: 1})
 	_, invalidID := client.DeleteProduct(ctx, &pb.DeleteProductReq{})
 	_, zeroLimit := client.ListProducts(ctx, &pb.ListProductsReq{Limit: &zero})
 	_, negativeOffset := client.ListProducts(ctx, &pb.ListProductsReq{Offset: &negative})
 	_, oversizedOffset := client.ListProducts(ctx, &pb.ListProductsReq{Offset: &largeOffset})
-	for _, err := range []error{missingPrice, missingStock, missingOwner, emptyPatch, invalidID, zeroLimit, negativeOffset, oversizedOffset} {
+	for _, err := range []error{missingPrice, missingStock, emptyPatch, invalidID, zeroLimit, negativeOffset, oversizedOffset} {
 		if status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("got %v; want InvalidArgument", err)
 		}
+	}
+}
+
+func TestCreateProductRejectsUnauthenticatedRequests(t *testing.T) {
+	key := productSigningKey(t)
+	client := newProductClient(t, productRepository{}, grpc.UnaryInterceptor(presentation.AuthenticateCreateProduct(&key.PublicKey)))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	expired := productClaims()
+	expired.ExpiresAt = jwt.NewNumericDate(time.Now().Add(-time.Minute))
+	wrongAudience := productClaims()
+	wrongAudience.Audience = jwt.ClaimStrings{"other-api"}
+	missingExpiry := productClaims()
+	missingExpiry.ExpiresAt = nil
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"missing token", ctx},
+		{"expired", signedProductContext(t, ctx, key, expired)},
+		{"wrong audience", signedProductContext(t, ctx, key, wrongAudience)},
+		{"missing expiry", signedProductContext(t, ctx, key, missingExpiry)},
+		{"wrong signer", signedProductContext(t, ctx, productSigningKey(t), productClaims())},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			zero := int64(0)
+			_, err := client.CreateProduct(tc.ctx, &pb.CreateProductReq{Sku: "SKU", Name: "商品", Price: &zero, Stock: &zero})
+			if status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("got %v; want Unauthenticated", err)
+			}
+		})
 	}
 }

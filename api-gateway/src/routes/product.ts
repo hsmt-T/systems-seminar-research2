@@ -13,6 +13,8 @@ product.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status)
     const grpcError = error as Error & { code?: number; details?: string }
     switch (grpcError.code) {
+        case status.UNAUTHENTICATED:
+            return c.json({ error: '認証が必要です' }, 401)
         case status.INVALID_ARGUMENT:
             return c.json({ error: grpcError.details ?? '商品情報が不正です' }, 400)
         case status.NOT_FOUND:
@@ -37,12 +39,13 @@ function productBody(partial: boolean) {
         }
         const body = value as Record<string, unknown>
         const data: Partial<CreateProductRequest> = {}
-        for (const key of ['sku', 'name', 'price', 'stock', ...(!partial ? ['ownerId'] : [])]) {
+        for (const key of ['sku', 'name', 'price', 'stock']) {
             const field = body[key]
             if (partial && field === undefined) continue
-            const valid = key === 'sku' || key === 'name'
-                ? typeof field === 'string'
-                : typeof field === 'number' && Number.isSafeInteger(field)
+            const valid =
+                key === 'sku' || key === 'name'
+                    ? typeof field === 'string'
+                    : typeof field === 'number' && Number.isSafeInteger(field)
             if (!valid) return c.json({ error: `${key}の型が不正です` }, 400)
             Object.assign(data, { [key]: field })
         }
@@ -70,7 +73,11 @@ product.get('/:id', async (c) => {
 })
 
 product.post('/', productBody(false), async (c) => {
-    const result = await createProduct(c.req.valid('json') as CreateProductRequest)
+    const authorization = c.req.header('Authorization')
+    if (!authorization || !/^Bearer +[A-Za-z0-9._-]+$/i.test(authorization)) {
+        return c.json({ error: '認証が必要です' }, 401)
+    }
+    const result = await createProduct(c.req.valid('json') as CreateProductRequest, authorization)
     return c.json(result, 201)
 })
 

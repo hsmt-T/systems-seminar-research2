@@ -85,10 +85,14 @@ func (h *ProductHandler) ListProducts(ctx context.Context, req *pb.ListProductsR
 }
 
 func (h *ProductHandler) CreateProduct(ctx context.Context, req *pb.CreateProductReq) (*pb.CreateProductRes, error) {
+	ownerID, ok := ctx.Value(productCreatorKey{}).(int64)
+	if !ok {
+		return nil, status.Error(codes.Unauthenticated, "認証が必要です")
+	}
 	if req == nil || req.Price == nil || req.Stock == nil {
 		return nil, status.Error(codes.InvalidArgument, "価格と在庫数は必須です")
 	}
-	product, err := h.commands.Create(ctx, req.GetOwnerId(), domain.ProductInput{
+	product, err := h.commands.Create(ctx, ownerID, domain.ProductInput{
 		SKU: req.GetSku(), Name: req.GetName(), Price: req.GetPrice(), Stock: req.GetStock(),
 	})
 	if err != nil {

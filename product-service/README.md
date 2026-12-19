@@ -6,7 +6,7 @@ PostgreSQLで商品の作成・取得・部分更新・論理削除を行うGo�
 
 - `ListProducts(ListProductsReq)`: 削除済みの商品を除き、ID昇順で `ListProductsRes.products` に返します。指定なしでは全件取得、商品がない場合は空の一覧です。任意の `limit`（1〜100）、`offset`（0〜1,000,000）でページ指定できます。片方だけ指定した場合の既定値は `limit=50`、`offset=0` です。
 - `GetProduct(GetProductReq)`: 指定したIDの商品を取得します。
-- `CreateProduct(CreateProductReq)`: `owner_id`、`sku`、`name`、`price`、`stock` を指定して商品を作成します。価格・在庫は0の場合も明示的に指定します。
+- `CreateProduct(CreateProductReq)`: `sku`、`name`、`price`、`stock` を指定して商品を作成します。価格・在庫は0の場合も明示的に指定します。
 - `UpdateProduct(UpdateProductReq)`: `id` で特定し、指定した `sku`、`name`、`price`、`stock` のみ更新します。少なくとも1項目が必要です。未指定と0・空文字を区別し、空文字は入力エラーにします。
 - `DeleteProduct(DeleteProductReq)`: `id` が一致する商品の `deleted_at` を設定します。
 
@@ -14,13 +14,14 @@ PostgreSQLで商品の作成・取得・部分更新・論理削除を行うGo�
 
 入力制約はHonoと同じく、SKUは1〜64文字、商品名は1〜200文字（JavaScriptの文字列長と同じUTF-16単位）、前後空白を除去し空白のみは禁止、価格は0〜100,000,000、在庫は0〜1,000,000です。作成時の所有者IDと更新・削除時の各IDは1〜2,147,483,647です。
 
-現時点では認証・認可は実装していません。全RPCを認証なしで呼び出せます。更新・削除は商品IDだけで操作します。作成時の `owner_id` は商品データとして保存し、ユーザーの存在確認や認証情報との照合は行いません。
+作成時は gRPC メタデータの `authorization` にログインで取得した Bearer JWT が必要です。認証サービスの公開鍵でRS256署名とクレームを検証し、`sub` を商品の `owner_id` に保存します。その時点のアカウント状態は照会しません。更新・削除は商品IDだけで操作し、所有者チェックは未実装です。gRPCの平文接続はローカル開発向けです。
 
 Goクライアントでの呼び出し例（接続済みの `client` と `ctx` を使用）:
 
 ```go
-created, err := client.CreateProduct(ctx, &productv1.CreateProductReq{
-    OwnerId: 1, Sku: "NEW-001", Name: "新商品",
+createCtx := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
+created, err := client.CreateProduct(createCtx, &productv1.CreateProductReq{
+    Sku: "NEW-001", Name: "新商品",
     Price: proto.Int64(2980), Stock: proto.Int64(10),
 })
 if err != nil { return err }
@@ -34,7 +35,7 @@ _, err = client.DeleteProduct(ctx, &productv1.DeleteProductReq{
 if err != nil { return err }
 ```
 
-`productv1` は `gen/product/v1`、`proto` は `google.golang.org/protobuf/proto` のインポート別名です。
+`productv1` は `gen/product/v1`、`proto` は `google.golang.org/protobuf/proto` のインポート別名です。`metadata` は `google.golang.org/grpc/metadata` を使います。
 
 ## 前提
 
@@ -49,6 +50,7 @@ PowerShellでは、1つ目のターミナルで実行します。
 ```powershell
 docker compose up -d --wait postgres
 $env:DATABASE_URL = 'postgresql://product:product@localhost:5434/product-service?sslmode=disable'
+$env:JWT_PUBLIC_KEY_PATH = '../auth-service/keys/public.pem'
 go run ./cmd/server
 ```
 
@@ -57,6 +59,7 @@ Bash / WSLの場合は、次のコマンドを使います。
 ```bash
 docker compose up -d --wait postgres
 export DATABASE_URL='postgresql://product:product@localhost:5434/product-service?sslmode=disable'
+export JWT_PUBLIC_KEY_PATH='../auth-service/keys/public.pem'
 go run ./cmd/server
 ```
 

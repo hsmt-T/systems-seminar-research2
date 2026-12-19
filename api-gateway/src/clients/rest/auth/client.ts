@@ -10,14 +10,8 @@ export function createAuthClient({
     timeoutMs?: number
 } = {}): AuthClient {
     const base = new URL(baseUrl)
-    if (
-        !['http:', 'https:'].includes(base.protocol) ||
-        base.username ||
-        base.password
-    ) {
-        throw new Error(
-            'AUTH_SERVICE_URL must be an HTTP(S) URL without credentials',
-        )
+    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) {
+        throw new Error('AUTH_SERVICE_URL must be an HTTP(S) URL without credentials')
     }
 
     return { baseUrl: base, fetcher, timeoutMs }

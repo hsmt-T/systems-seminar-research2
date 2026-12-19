@@ -3,9 +3,7 @@ import * as grpc from '@grpc/grpc-js'
 import { loadSync } from '@grpc/proto-loader'
 import type { ProductClient } from './type.js'
 
-const protoPath = fileURLToPath(
-    new URL('../../../../proto/product/v1/product.proto', import.meta.url),
-)
+const protoPath = fileURLToPath(new URL('../../../../proto/product/v1/product.proto', import.meta.url))
 
 const definition = loadSync(protoPath, {
     longs: String,
@@ -15,10 +13,7 @@ const definition = loadSync(protoPath, {
 const proto = grpc.loadPackageDefinition(definition) as unknown as {
     product: {
         v1: {
-            ProductService: new (
-                address: string,
-                credentials: grpc.ChannelCredentials,
-            ) => ProductClient
+            ProductService: new (address: string, credentials: grpc.ChannelCredentials) => ProductClient
         }
     }
 }

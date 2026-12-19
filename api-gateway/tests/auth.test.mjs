@@ -26,11 +26,7 @@ const json = (body) => ({
 test('register and login forward JSON to the configured auth service', async () => {
     for (const [path, status, body] of [
         ['/auth/register', 201, { user: { id: 7, email: 'a@example.com' } }],
-        [
-            '/auth/login',
-            200,
-            { accessToken: 'test-token', tokenType: 'Bearer', expiresIn: 3600 },
-        ],
+        ['/auth/login', 200, { accessToken: 'test-token', tokenType: 'Bearer', expiresIn: 3600 }],
     ]) {
         let request
         const gateway = app(async (input, init) => {
@@ -75,13 +71,8 @@ test('validation, invalid credentials and duplicate registration retain their st
         ['/auth/login', 401],
         ['/auth/me', 401],
     ]) {
-        const gateway = app(async () =>
-            Response.json({ error: 'denied' }, { status }),
-        )
-        const response = await gateway.request(
-            path,
-            path === '/auth/me' ? {} : json({}),
-        )
+        const gateway = app(async () => Response.json({ error: 'denied' }, { status }))
+        const response = await gateway.request(path, path === '/auth/me' ? {} : json({}))
         assert.equal(response.status, status)
         assert.deepEqual(await response.json(), { error: 'denied' })
         assert.equal(response.headers.get('Cache-Control'), 'no-store')
@@ -120,10 +111,7 @@ test('oversized requests are rejected before contacting auth-service', async () 
         calls++
         return Response.json({})
     })
-    const response = await gateway.request(
-        '/auth/register',
-        json({ password: 'a'.repeat(17 * 1024) }),
-    )
+    const response = await gateway.request('/auth/register', json({ password: 'a'.repeat(17 * 1024) }))
     assert.equal(response.status, 413)
     assert.equal(calls, 0)
 })

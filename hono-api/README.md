@@ -13,7 +13,7 @@ Docker Engine / Docker DesktopとDocker Composeが必要です。
 
 ```sh
 printf '%s\n' 'DATABASE_URL="postgresql://user:hono@postgres:5432/hono-db"' > .dev.vars.docker
-# JWT_SECRET は auth-service/.env に設定
+# RS256 の鍵パスは auth-service/.env に設定
 ```
 
 ```sh
@@ -60,7 +60,7 @@ docker compose down
 APIは http://localhost:8787 、認証サービスは http://localhost:3001 で公開します。
 Docker用の `wrangler.docker.jsonc` は認証先を `http://auth-service:3001` に設定します。
 `.dev.vars.docker` に `AUTH_SERVICE_URL` を記載する場合も、このDocker内のURLを使ってください。
-認証サービスは独立したComposeで動き、`auth-service/.env` の `JWT_SECRET` と専用DBを使用します。`src` の変更はWranglerが検知します。
+認証サービスは独立したComposeで動き、`auth-service/.env` に設定されたRS256鍵と専用DBを使用します。`src` の変更はWranglerが検知します。
 DockerはNode.js 24とpnpm 10.24.0を使用します。API自体はWorkersのランタイムで動作します。
 
 ## PostgreSQLを直接確認
@@ -238,10 +238,10 @@ Swagger UI は CDN から JavaScript・CSS を読み込みます。
 
 ## 認証サービスへの移行
 
-`hono-api` の実行環境では `JWT_SECRET` を使用しなくなりました。秘密鍵は認証サービスに移し、既存のJWTを維持する場合は値を変えずに設定します。ホスト開発では `wrangler.jsonc` の `AUTH_SERVICE_URL` の既定値が `http://127.0.0.1:3001` です。本番Workersには到達可能な認証サービスのHTTPS URLを設定してください。
+RS256の署名に使う秘密鍵は認証サービスが管理します。ホスト開発では `wrangler.jsonc` の `AUTH_SERVICE_URL` の既定値が `http://127.0.0.1:3001` です。本番Workersには到達可能な認証サービスのHTTPS URLを設定してください。
 
 `/auth/register`、`/auth/login`、`/auth/me` の公開形式は維持します。認証サービスの停止・通信失敗時は、認証が必要な操作を503で拒否します。認証と業務のDBは別です。認証DBの起動は `auth-service/compose.yaml` が担当します。
 
-`pnpm test` の前に `pnpm --dir ../auth-service install --frozen-lockfile` も実行してください。`pnpm test:integration` はテスト用 `JWT_SECRET` を `.dev.vars` から読み、認証サービスを一時起動します。この値はテスト用サーバーに渡すためのもので、Workersの認証処理には使用しません。
+`pnpm test` の前に `pnpm --dir ../auth-service install --frozen-lockfile` も実行してください。`pnpm test:integration` は一時的なRS256鍵ペアを生成して認証サービスを起動します。
 
 統合テストには `DATABASE_URL`（専用 `ec_api_test`）に加え、`AUTH_DATABASE_URL`（別の専用 `auth_api_test`）を設定してください。認証DBの初期化と認証サービスの起動・停止はテストスクリプトが行います。

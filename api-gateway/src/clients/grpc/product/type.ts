@@ -22,14 +22,13 @@ export type GetProductResponse = {
 }
 
 export type CreateProductRequest = {
-    ownerId: number
     sku: string
     name: string
     price: number
     stock: number
 }
 
-export type UpdateProductRequest = Partial<Omit<CreateProductRequest, 'ownerId'>> & {
+export type UpdateProductRequest = Partial<CreateProductRequest> & {
     id: string
 }
 
@@ -40,23 +39,22 @@ type UnaryMethod<Request, Response> = (
 ) => grpc.ClientUnaryCall
 
 export type ProductClient = grpc.Client & {
-    createProduct: UnaryMethod<CreateProductRequest, GetProductResponse>
+    createProduct(
+        request: CreateProductRequest,
+        metadata: grpc.Metadata,
+        options: grpc.CallOptions,
+        callback: (error: grpc.ServiceError | null, response?: GetProductResponse) => void,
+    ): grpc.ClientUnaryCall
     updateProduct: UnaryMethod<UpdateProductRequest, GetProductResponse>
     deleteProduct: UnaryMethod<GetProductRequest, Record<string, never>>
     listProducts(
         request: { limit?: number; offset?: number },
         options: grpc.CallOptions,
-        callback: (
-            error: grpc.ServiceError | null,
-            response?: ListProductsResponse,
-        ) => void,
+        callback: (error: grpc.ServiceError | null, response?: ListProductsResponse) => void,
     ): grpc.ClientUnaryCall
     getProduct(
         request: GetProductRequest,
         options: grpc.CallOptions,
-        callback: (
-            error: grpc.ServiceError | null,
-            response?: GetProductResponse,
-        ) => void,
+        callback: (error: grpc.ServiceError | null, response?: GetProductResponse) => void,
     ): grpc.ClientUnaryCall
 }

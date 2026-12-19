@@ -2,7 +2,28 @@
 
 HonoのAPIゲートウェイです。商品サービスにはgRPC、認証サービスにはRESTで接続します。
 
-## 起動
+## Dockerで起動
+
+[auth-service](../auth-service/README.md) を先に Docker Compose で起動してください。
+ゲートウェイは認証サービスと同じ `auth-service-network` に参加します。
+
+```sh
+cd api-gateway
+docker compose up --build
+```
+
+`http://localhost:3000/health` で起動を確認できます。
+ホストで `pnpm dev` が動いている場合は、ポート3000を空けてから起動してください。
+起動とリクエストのログはターミナルに表示されます。バックグラウンドで起動する場合は
+`docker compose up --build -d` の後に `docker compose logs -f api-gateway` で確認できます。
+
+認証サービスの既定の接続先は `http://auth-service:3001` です。
+商品 API を使う場合は [product-service](../product-service/README.md) をホストで起動してください。
+ゲートウェイからは `host.docker.internal:50051` に接続します。
+Compose の接続先を変更するときは `GATEWAY_AUTH_SERVICE_URL` と
+`GATEWAY_PRODUCT_SERVICE_ADDR` を設定してください。
+
+## ホストで起動
 
 Node.js 24を使用します。
 
@@ -49,7 +70,7 @@ curl http://localhost:3000/auth/me -H "Authorization: Bearer $ACCESS_TOKEN"
 
 認証クライアントの `client.ts` は接続設定、`type.ts` は型定義を持ちます。呼び出しは `register.ts`・`login.ts`・`current-user.ts` に分け、共通のHTTP通信・タイムアウト・エラー変換は `request.ts` にまとめています。
 
-既存の `/product` は別のgRPC商品APIです。この変更では `/auth/*` を追加しています。商品APIへのBearer認証の適用と所有者チェックはまだ実装していません。
+既存の `/product` は別のgRPC商品APIです。この変更では `/auth/*` を追加しています。`POST /product` はログインで取得したRS256の Bearer JWTを gRPC メタデータで商品サービスに転送します。商品サービスが公開鍵で検証し、JWTのユーザーIDを商品の所有者にします。作成リクエストのJSONには `sku`、`name`、`price`、`stock` を指定します。商品更新・削除の所有者チェックは未実装です。
 
 ## 検証
 

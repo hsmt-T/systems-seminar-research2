@@ -15,13 +15,15 @@ export function authRoutes(authClient: AuthClient = client) {
     })
     auth.use(bodyLimit({ maxSize: 16 * 1024 }))
     auth.onError((error, c) => {
-        if (error instanceof HTTPException)
-            return c.json({ error: error.message }, error.status)
+        if (error instanceof HTTPException) return c.json({ error: error.message }, error.status)
         console.error('Auth request failed', error)
         return c.json({ error: 'Internal server error' }, 500)
     })
+    auth.post('/register', (c) => registerUser(c.req.raw, authClient))
+    auth.post('/login', (c) => loginUser(c.req.raw, authClient))
+    auth.get('/me', (c) => getCurrentUser(c.req.raw, authClient))
+
     return auth
-        .post('/register', (c) => registerUser(c.req.raw, authClient))
-        .post('/login', (c) => loginUser(c.req.raw, authClient))
-        .get('/me', (c) => getCurrentUser(c.req.raw, authClient))
 }
+
+export default authRoutes()

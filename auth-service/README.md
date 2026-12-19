@@ -7,8 +7,9 @@ Hono + RESTの認証サービスです。ユーザー登録、パスワード照
 ```sh
 cd auth-service
 cp .env.example .env
-# .env の JWT_SECRET に32文字以上のランダムな値を設定
-# 既存環境から移すときは以前の秘密鍵を維持
+mkdir -p keys
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/private.pem
+openssl pkey -in keys/private.pem -pubout -out keys/public.pem
 
 docker compose up --build -d
 curl --fail-with-body http://localhost:3001/health/db
@@ -44,7 +45,7 @@ pnpm db:init
 pnpm dev
 ```
 
-`DATABASE_URL` は専用認証DB、`PORT` の既定値は3001です。ホストの `hono-api` には `AUTH_SERVICE_URL=http://127.0.0.1:3001` を設定します。JWTの秘密鍵は認証サービスだけで使います。本番の `AUTH_SERVICE_URL` には到達可能なHTTPS URLを設定してください。
+`DATABASE_URL` は専用認証DB、`PORT` の既定値は3001です。ホストの `hono-api` には `AUTH_SERVICE_URL=http://127.0.0.1:3001` を設定します。鍵のファイルパスは `JWT_PRIVATE_KEY_PATH` と `JWT_PUBLIC_KEY_PATH` で設定します。Docker の場合は両方の鍵を読み取り専用でマウントし、コンテナの実行ユーザーに読み取り権限が必要です。商品サービスには公開鍵だけを渡します。本番の `AUTH_SERVICE_URL` には到達可能なHTTPS URLを設定してください。
 
 ## REST API
 
@@ -56,7 +57,7 @@ pnpm dev
 | GET      | `/health`        | プロセスの稼働確認                                                                   |
 | GET      | `/health/db`     | 認証DBへの接続確認                                                                   |
 
-既存APIと同じ入力制約・JSON形式です。重複メールは409、入力不正は400、不正な認証情報や削除済みユーザーは401です。パスワードやハッシュはレスポンスに含めません。JWTはHS256、issuer `hono-ec-api`、audience `ec-client`、有効期間1時間です。
+既存APIと同じ入力制約・JSON形式です。重複メールは409、入力不正は400、不正な認証情報や削除済みユーザーは401です。パスワードやハッシュはレスポンスに含めません。JWTはRS256、issuer `hono-ec-api`、audience `ec-api`、有効期間1時間です。HS256で発行済みのトークンを使っているユーザーは再ログインが必要です。
 
 `hono-api` の `/auth/*` は互換用のREST窓口として残ります。保護された業務APIは `/auth/me` で本人確認します。通信失敗・5秒のタイムアウト・不正な認証結果では503を返し、業務操作を実行しません。
 
@@ -72,7 +73,7 @@ pnpm dev
 
 1. 旧DBをバックアップし、旧API・新認証サービスへの登録などの書き込みを停止する。
 2. 新認証DBを初期化し、`User` が空であることを確認する。
-3. `auth-service/.env` の `DATABASE_URL` を新認証DBに、`LEGACY_DATABASE_URL` を旧業務DBに設定する。`JWT_SECRET` は以前と同じ値を使用する。
+3. `auth-service/.env` の `DATABASE_URL` を新認証DBに、`LEGACY_DATABASE_URL` を旧業務DBに設定する。既存のRS256トークンを維持する場合は同じ鍵ペアを使用する。
 4. 次のコマンドを実行し、移行した件数を確認する。
 
 ```sh
@@ -80,7 +81,7 @@ cd auth-service
 pnpm db:import-users
 ```
 
-旧DBは読み取り専用トランザクションで参照し、変更しません。新DBは空の場合だけトランザクションで取り込みます。ID・作成日時・scryptハッシュとシーケンスの状態を保存するため、既存のJWTと業務データの所有者IDを維持できます。移行先が空でない場合は変更せず終了します。
+旧DBは読み取り専用トランザクションで参照し、変更しません。新DBは空の場合だけトランザクションで取り込みます。ID・作成日時・scryptハッシュとシーケンスの状態を保存するため、発行時と同じ鍵ペアを使ったRS256トークンと業務データの所有者IDを維持できます。移行先が空でない場合は変更せず終了します。
 
 5. 新認証サービスで既存アカウントのログインを確認してから、業務DBに `hono-api` の `pnpm db:deploy` を適用する。
 6. `hono-api` の `AUTH_SERVICE_URL` を新サービスに設定し、両サービスを再開する。

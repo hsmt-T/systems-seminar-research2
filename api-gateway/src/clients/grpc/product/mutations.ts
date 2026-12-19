@@ -1,4 +1,4 @@
-import type { ServiceError } from '@grpc/grpc-js'
+import { Metadata, type ServiceError } from '@grpc/grpc-js'
 import { client } from './client.js'
 import type {
     CreateProductRequest,
@@ -7,23 +7,37 @@ import type {
     UpdateProductRequest,
 } from './type.js'
 
-export function createProduct(request: CreateProductRequest): Promise<GetProductResponse> {
+export function createProduct(
+    request: CreateProductRequest,
+    authorization: string,
+): Promise<GetProductResponse> {
+    const metadata = new Metadata()
+    metadata.set('authorization', authorization)
     return new Promise((resolve, reject) => {
-        client.createProduct(request, { deadline: Date.now() + 2_000 }, (error: ServiceError | null, response?: GetProductResponse) => {
-            if (error) return reject(error)
-            if (!response) return reject(new Error('CreateProduct returned no response'))
-            resolve(response)
-        })
+        client.createProduct(
+            request,
+            metadata,
+            { deadline: Date.now() + 2_000 },
+            (error: ServiceError | null, response?: GetProductResponse) => {
+                if (error) return reject(error)
+                if (!response) return reject(new Error('CreateProduct returned no response'))
+                resolve(response)
+            },
+        )
     })
 }
 
 export function updateProduct(request: UpdateProductRequest): Promise<GetProductResponse> {
     return new Promise((resolve, reject) => {
-        client.updateProduct(request, { deadline: Date.now() + 2_000 }, (error: ServiceError | null, response?: GetProductResponse) => {
-            if (error) return reject(error)
-            if (!response) return reject(new Error('UpdateProduct returned no response'))
-            resolve(response)
-        })
+        client.updateProduct(
+            request,
+            { deadline: Date.now() + 2_000 },
+            (error: ServiceError | null, response?: GetProductResponse) => {
+                if (error) return reject(error)
+                if (!response) return reject(new Error('UpdateProduct returned no response'))
+                resolve(response)
+            },
+        )
     })
 }
 

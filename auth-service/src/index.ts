@@ -1,18 +1,29 @@
 import { serve } from '@hono/node-server'
 import { Pool } from 'pg'
+import { readFileSync } from 'node:fs'
+import { createPrivateKey, createPublicKey } from 'node:crypto'
 import { createApp } from './presentation/app.ts'
 import { userRepository } from './infrastructure/persistence/user-repository.ts'
 import { passwordHasher } from './infrastructure/security/password-hasher.ts'
 import { tokenService } from './infrastructure/security/token-service.ts'
 
 const connectionString = process.env.DATABASE_URL
-const secret = process.env.JWT_SECRET
+const privateKeyPath = process.env.JWT_PRIVATE_KEY_PATH
+const publicKeyPath = process.env.JWT_PUBLIC_KEY_PATH
 const port = Number(process.env.PORT ?? 3001)
 if (!connectionString) throw new Error('DATABASE_URL is required')
-if (!secret || secret.length < 32)
-  throw new Error('JWT_SECRET must have at least 32 characters')
+if (!privateKeyPath || !publicKeyPath)
+  throw new Error('JWT_PRIVATE_KEY_PATH and JWT_PUBLIC_KEY_PATH are required')
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error('Invalid PORT')
+
+const privateKey = createPrivateKey(readFileSync(privateKeyPath))
+const publicKey = createPublicKey(readFileSync(publicKeyPath))
+if (
+  privateKey.asymmetricKeyType !== 'rsa' ||
+  !createPublicKey(privateKey).equals(publicKey)
+)
+  throw new Error('JWT keys must be a matching RSA key pair')
 
 const pool = new Pool({
   connectionString,
@@ -26,7 +37,10 @@ pool.on('error', (error) =>
 const app = createApp({
   users: userRepository(pool),
   passwords: passwordHasher,
-  tokens: tokenService(secret),
+  tokens: tokenService(
+    privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+  ),
   checkDatabase: async () => {
     await pool.query('SELECT 1')
   },
