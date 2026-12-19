@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { generateKeyPairSync } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { setTimeout } from 'node:timers/promises'
 import process from 'node:process'
@@ -23,8 +26,6 @@ if (
   throw new Error(
     'Set DATABASE_URL and .dev.vars to the same dedicated ec_api_test database',
   )
-if (!settings.JWT_SECRET || settings.JWT_SECRET.length < 32)
-  throw new Error('Set a random test JWT_SECRET of at least 32 characters')
 
 const authInit = spawnSync(
   process.execPath,
@@ -56,16 +57,28 @@ for (const [command, args] of commands) {
 const authUrl = new URL(settings.AUTH_SERVICE_URL ?? 'http://127.0.0.1:3001')
 if (authUrl.hostname !== '127.0.0.1' || authUrl.protocol !== 'http:')
   throw new Error('Integration tests require a local AUTH_SERVICE_URL')
-const auth = spawn(process.execPath, ['../auth-service/src/index.ts'], {
-  env: {
-    ...process.env,
-    DATABASE_URL: authConnection,
-    JWT_SECRET: settings.JWT_SECRET,
-    PORT: authUrl.port || '80',
-  },
-  stdio: 'inherit',
-})
+const keyDirectory = mkdtempSync(join(tmpdir(), 'ec-auth-test-'))
+let auth
 try {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  })
+  const privateKeyPath = join(keyDirectory, 'private.pem')
+  const publicKeyPath = join(keyDirectory, 'public.pem')
+  writeFileSync(privateKeyPath, privateKey, { mode: 0o600 })
+  writeFileSync(publicKeyPath, publicKey)
+  auth = spawn(process.execPath, ['../auth-service/src/index.ts'], {
+    env: {
+      ...process.env,
+      DATABASE_URL: authConnection,
+      JWT_PRIVATE_KEY_PATH: privateKeyPath,
+      JWT_PUBLIC_KEY_PATH: publicKeyPath,
+      PORT: authUrl.port || '80',
+    },
+    stdio: 'inherit',
+  })
   let ready = false
   for (let attempt = 0; attempt < 50; attempt++) {
     if (auth.exitCode !== null)
@@ -95,5 +108,6 @@ try {
       throw new Error(`Integration check failed: ${name}`)
   }
 } finally {
-  auth.kill('SIGTERM')
+  auth?.kill('SIGTERM')
+  rmSync(keyDirectory, { recursive: true, force: true })
 }

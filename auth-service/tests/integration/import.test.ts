@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -38,7 +38,12 @@ await test('separate databases preserve legacy IDs, passwords, tokens and sequen
       ['legacy@example.com', 'Legacy', pass, new Date('2026-01-01T00:00:00Z')],
     )
     await source.query(`SELECT setval('"User_id_seq"', 100, true)`)
-    const tokens = tokenService('test-secret-preserving-existing-jwts-32-chars')
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    })
+    const tokens = tokenService(privateKey, publicKey)
     const oldToken = (await tokens.issue(42)).accessToken
     const options = {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),

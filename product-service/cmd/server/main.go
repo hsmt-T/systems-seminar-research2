@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 
+	"github.com/golang-jwt/jwt/v5"
 	pb "github.com/hsmt-T/systems-seminar-research2/product-service/gen/product/v1"
 	"github.com/hsmt-T/systems-seminar-research2/product-service/internal/infra/db"
 	"github.com/hsmt-T/systems-seminar-research2/product-service/internal/infra/repo"
@@ -22,6 +23,19 @@ func main() {
 }
 
 func run() error {
+	publicKeyPath := os.Getenv("JWT_PUBLIC_KEY_PATH")
+	if publicKeyPath == "" {
+		return fmt.Errorf("JWT_PUBLIC_KEY_PATH is required")
+	}
+	publicKeyPEM, err := os.ReadFile(publicKeyPath)
+	if err != nil {
+		return fmt.Errorf("read JWT public key: %w", err)
+	}
+	publicKey, err := jwt.ParseRSAPublicKeyFromPEM(publicKeyPEM)
+	if err != nil {
+		return fmt.Errorf("parse JWT public key: %w", err)
+	}
+
 	pool, err := db.NewPostgres(context.Background(), os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return fmt.Errorf("DB接続に失敗しました: %w", err)
@@ -35,7 +49,7 @@ func run() error {
 	}
 	defer listener.Close()
 
-	server := grpc.NewServer()
+	server := grpc.NewServer(grpc.UnaryInterceptor(presentation.AuthenticateCreateProduct(publicKey)))
 	products := repo.NewGetRepo(pool)
 	findProduct := usecase.NewFindByID(products)
 	handler := presentation.NewProductHandler(findProduct, usecase.NewFindAll(products), usecase.NewMutations(products))

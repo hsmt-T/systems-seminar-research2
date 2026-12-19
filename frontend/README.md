@@ -16,7 +16,7 @@ pnpm dev
 ```
 
 http://localhost:5173 を開きます。別ターミナルで [hono-api](../hono-api/README.md) の手順に従って
-API と DB を起動し、マイグレーションと `JWT_SECRET` の設定を済ませてください。
+API と DB を起動し、マイグレーションと認証サービスのRS256鍵の設定を済ませてください。
 既存 API のソースや DB スキーマの変更は不要です。
 
 Vite は `/api/*` を `http://localhost:8787/*` に転送します。

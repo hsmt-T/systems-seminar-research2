@@ -9,8 +9,22 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://auth:auth@postgres:5432/auth-db
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_PRIVATE_KEY_PATH: /run/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /run/keys/public.pem
       PORT: 3001
+    volumes:
+      - type: bind
+        source: ${JWT_PRIVATE_KEY_PATH:-./keys/private.pem}
+        target: /run/keys/private.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${JWT_PUBLIC_KEY_PATH:-./keys/public.pem}
+        target: /run/keys/public.pem
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - '127.0.0.1:3001:3001'
     networks:

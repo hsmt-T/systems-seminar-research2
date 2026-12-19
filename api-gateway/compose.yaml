@@ -1,0 +1,20 @@
+name: api-gateway
+
+services:
+  api-gateway:
+    build: .
+    init: true
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      AUTH_SERVICE_URL: ${GATEWAY_AUTH_SERVICE_URL:-http://auth-service:3001}
+      PRODUCT_SERVICE_ADDR: ${GATEWAY_PRODUCT_SERVICE_ADDR:-host.docker.internal:50051}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - auth
+
+networks:
+  auth:
+    external: true
+    name: auth-service-network

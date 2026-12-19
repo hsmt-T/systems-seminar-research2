@@ -307,10 +307,8 @@ func (x *ListProductsRes) GetProducts() []*Product {
 	return nil
 }
 
-// owner_id is stored as product data; authentication is not performed.
 type CreateProductReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	OwnerId       int64                  `protobuf:"varint,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
 	Sku           string                 `protobuf:"bytes,2,opt,name=sku,proto3" json:"sku,omitempty"`
 	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Price         *int64                 `protobuf:"varint,4,opt,name=price,proto3,oneof" json:"price,omitempty"`
@@ -347,13 +345,6 @@ func (x *CreateProductReq) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CreateProductReq.ProtoReflect.Descriptor instead.
 func (*CreateProductReq) Descriptor() ([]byte, []int) {
 	return file_product_v1_product_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *CreateProductReq) GetOwnerId() int64 {
-	if x != nil {
-		return x.OwnerId
-	}
-	return 0
 }
 
 func (x *CreateProductReq) GetSku() string {
@@ -655,15 +646,14 @@ const file_product_v1_product_proto_rawDesc = "" +
 	"\x06_limitB\t\n" +
 	"\a_offset\"B\n" +
 	"\x0fListProductsRes\x12/\n" +
-	"\bproducts\x18\x01 \x03(\v2\x13.product.v1.ProductR\bproducts\"\x9d\x01\n" +
-	"\x10CreateProductReq\x12\x19\n" +
-	"\bowner_id\x18\x01 \x01(\x03R\aownerId\x12\x10\n" +
+	"\bproducts\x18\x01 \x03(\v2\x13.product.v1.ProductR\bproducts\"\x92\x01\n" +
+	"\x10CreateProductReq\x12\x10\n" +
 	"\x03sku\x18\x02 \x01(\tR\x03sku\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x19\n" +
 	"\x05price\x18\x04 \x01(\x03H\x00R\x05price\x88\x01\x01\x12\x19\n" +
 	"\x05stock\x18\x05 \x01(\x03H\x01R\x05stock\x88\x01\x01B\b\n" +
 	"\x06_priceB\b\n" +
-	"\x06_stock\"A\n" +
+	"\x06_stockJ\x04\b\x01\x10\x02R\bowner_id\"A\n" +
 	"\x10CreateProductRes\x12-\n" +
 	"\aproduct\x18\x01 \x01(\v2\x13.product.v1.ProductR\aproduct\"\xad\x01\n" +
 	"\x10UpdateProductReq\x12\x0e\n" +

@@ -2,14 +2,15 @@ import { sign, verify } from 'hono/jwt'
 import type { TokenService } from '../../application/ports/token-service.ts'
 import { DomainError } from '../../domain/errors.ts'
 
-export function tokenService(secret: string): TokenService {
-  function requireSecret() {
-    if (typeof secret !== 'string' || secret.length < 32)
-      throw new Error('JWT_SECRET must have at least 32 characters')
-  }
+const issuer = 'hono-ec-api'
+const audience = 'ec-api'
+
+export function tokenService(
+  privateKey: string,
+  publicKey: string,
+): TokenService {
   return {
     async issue(userId) {
-      requireSecret()
       const iat = Math.floor(Date.now() / 1000)
       return {
         accessToken: await sign(
@@ -17,27 +18,26 @@ export function tokenService(secret: string): TokenService {
             sub: String(userId),
             iat,
             exp: iat + 3600,
-            iss: 'hono-ec-api',
-            aud: 'ec-client',
+            iss: issuer,
+            aud: audience,
           },
-          secret,
-          'HS256',
+          privateKey,
+          'RS256',
         ),
         expiresIn: 3600,
       }
     },
     async verify(token) {
-      requireSecret()
       try {
-        const payload = await verify(token, secret, 'HS256')
+        const payload = await verify(token, publicKey, 'RS256')
         const id =
           typeof payload.sub === 'string' && /^[1-9]\d*$/.test(payload.sub)
             ? Number(payload.sub)
             : NaN
         if (
           !Number.isSafeInteger(id) ||
-          payload.iss !== 'hono-ec-api' ||
-          payload.aud !== 'ec-client' ||
+          payload.iss !== issuer ||
+          payload.aud !== audience ||
           typeof payload.exp !== 'number' ||
           typeof payload.iat !== 'number'
         )
